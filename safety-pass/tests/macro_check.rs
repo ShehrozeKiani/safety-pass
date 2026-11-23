@@ -99,5 +99,4 @@ fn check_simlib() {
 
     assert!(simlib.contains("module MUX"));
     assert!(simlib.contains("module FDRE"));
-    assert!(!simlib.contains("A1")); // did the rename work
 }

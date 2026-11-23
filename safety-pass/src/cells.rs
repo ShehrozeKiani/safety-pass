@@ -562,23 +562,7 @@ pub fn generate_simlib() -> String {
 
     for cell_type in cells {
         // get the module text for this one cell
-        let mut module = Cell::new(cell_type, None).get_verilog_module();
-
-        // AND2, NAND2, NOR2, OR2, and XOR2 need to have their inputs renamed to match what simlib.v contains
-        // The rest can simply be copied over as they are
-        match cell_type {
-            CellType::AND2 | CellType::NAND2 | CellType::NOR2 | CellType::OR2 => {
-                module = module.replace("A1", "A"); // A1 -> A
-                module = module.replace("A2", "B"); // A2 -> B
-                module = module.replace("ZN", "Y"); // zN -> Y
-            }
-            CellType::XOR2 => {
-                module = module.replace("output Z", "output Y"); // Z -> Y
-                module = module.replace("assign Z", "assign Y"); // Z -> Y
-            }
-            _ => {} // everything else is already right, dont need to change anythign
-        }
-
+        let module = Cell::new(cell_type, None).get_verilog_module();
         output.push_str(&module);
     }
     output
