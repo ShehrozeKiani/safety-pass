@@ -131,59 +131,59 @@ pub enum CellType {
 
 impl CellType {
     /// Get verilog body
-    pub fn get_verilog_body(&self) -> String {
+    pub fn get_verilog_body(&self, cell: &Cell) -> String {
         match self {
-            CellType::BUF => logic_rule!(self; 0),
-            CellType::NOT | CellType::INV => logic_rule!(self; (!0)),
+            CellType::BUF => logic_rule!(cell; 0),
+            CellType::NOT | CellType::INV => logic_rule!(cell; (!0)),
 
-            CellType::AND | CellType::AND2 => logic_rule!(self; (0 && 1)),
-            CellType::OR | CellType::OR2 => logic_rule!(self; (0 || 1)),
-            CellType::XOR | CellType::XOR2 => logic_rule!(self; ((0 && (!1)) || ((!0) && 1))),
-            CellType::NAND | CellType::NAND2 => logic_rule!(self; ((!0) || (!1))),
-            CellType::NOR | CellType::NOR2 => logic_rule!(self; ((!0) && (!1))),
-            CellType::XNOR | CellType::XNOR2 => logic_rule!(self; ((0 && 1) || ((!0) && (!1)))),
+            CellType::AND | CellType::AND2 => logic_rule!(cell; (0 && 1)),
+            CellType::OR | CellType::OR2 => logic_rule!(cell; (0 || 1)),
+            CellType::XOR | CellType::XOR2 => logic_rule!(cell; ((0 && (!1)) || ((!0) && 1))),
+            CellType::NAND | CellType::NAND2 => logic_rule!(cell; ((!0) || (!1))),
+            CellType::NOR | CellType::NOR2 => logic_rule!(cell; ((!0) && (!1))),
+            CellType::XNOR | CellType::XNOR2 => logic_rule!(cell; ((0 && 1) || ((!0) && (!1)))),
 
             // 3 input gates
-            CellType::AND3 => logic_rule!(self; (0 && 1 && 2)),
-            CellType::OR3 => logic_rule!(self; (0 || 1 || 2)),
-            CellType::NAND3 => logic_rule!(self; ((!0) || (!1) || (!2))),
-            CellType::NOR3 => logic_rule!(self; ((!0) && (!1) && (!2))),
+            CellType::AND3 => logic_rule!(cell; (0 && 1 && 2)),
+            CellType::OR3 => logic_rule!(cell; (0 || 1 || 2)),
+            CellType::NAND3 => logic_rule!(cell; ((!0) || (!1) || (!2))),
+            CellType::NOR3 => logic_rule!(cell; ((!0) && (!1) && (!2))),
 
             // 4 input gates
-            CellType::AND4 => logic_rule!(self; (0 && 1 && 2 && 3)),
-            CellType::OR4 => logic_rule!(self; (0 || 1 || 2 || 3)),
-            CellType::NAND4 => logic_rule!(self; ((!0) || (!1) || (!2) || (!3))),
-            CellType::NOR4 => logic_rule!(self; ((!0) && (!1) && (!2) && (!3))),
+            CellType::AND4 => logic_rule!(cell; (0 && 1 && 2 && 3)),
+            CellType::OR4 => logic_rule!(cell; (0 || 1 || 2 || 3)),
+            CellType::NAND4 => logic_rule!(cell; ((!0) || (!1) || (!2) || (!3))),
+            CellType::NOR4 => logic_rule!(cell; ((!0) && (!1) && (!2) && (!3))),
 
             // LUTs - represented as an INIT table indexed by the inputs
             CellType::LUT1 => {
-                let p = self.get_input_ports();
+                let p = cell.get_input_ports();
                 format!("    assign O = INIT[{}];\n", p[0])
             }
             CellType::LUT2 => {
-                let p = self.get_input_ports();
+                let p = cell.get_input_ports();
                 format!("    assign O = INIT[{{{}, {}}}];\n", p[0], p[1])
             }
             CellType::LUT3 => {
-                let p = self.get_input_ports();
+                let p = cell.get_input_ports();
                 format!("    assign O = INIT[{{{}, {}, {}}}];\n", p[0], p[1], p[2])
             }
             CellType::LUT4 => {
-                let p = self.get_input_ports();
+                let p = cell.get_input_ports();
                 format!(
                     "    assign O = INIT[{{{}, {}, {}, {}}}];\n",
                     p[0], p[1], p[2], p[3]
                 )
             }
             CellType::LUT5 => {
-                let p = self.get_input_ports();
+                let p = cell.get_input_ports();
                 format!(
                     "    assign O = INIT[{{{}, {}, {}, {}, {}}}];\n",
                     p[0], p[1], p[2], p[3], p[4]
                 )
             }
             CellType::LUT6 => {
-                let p = self.get_input_ports();
+                let p = cell.get_input_ports();
                 format!(
                     "    assign O = INIT[{{{}, {}, {}, {}, {}, {}}}];\n",
                     p[0], p[1], p[2], p[3], p[4], p[5]
@@ -191,11 +191,11 @@ impl CellType {
             }
 
             // constants don't have a logic expression
-            CellType::VCC => format!("    assign {} = 1'b1;\n", self.get_output_ports()[0]),
-            CellType::GND => format!("    assign {} = 1'b0;\n", self.get_output_ports()[0]),
+            CellType::VCC => format!("    assign {} = 1'b1;\n", cell.get_output_ports()[0]),
+            CellType::GND => format!("    assign {} = 1'b0;\n", cell.get_output_ports()[0]),
 
             CellType::FDRE => {
-                let p = self.get_input_ports(); // order is D, C, CE, R
+                let p = cell.get_input_ports(); // order is D, C, CE, R
                 let d = &p[0];
                 let c = &p[1];
                 let ce = &p[2];
@@ -226,7 +226,7 @@ impl CellType {
 
             CellType::MUX => {
                 // [0 = S, 1 = A, 2 = B]
-                logic_rule!(self; (((!0) && 2) || (1 && 2) || (0 && 1) )) // 1 && 2 is redundant
+                logic_rule!(cell; (((!0) && 2) || (1 && 2) || (0 && 1) )) // 1 && 2 is redundant
             }
 
             // mux2, not sure how to represent select
@@ -540,7 +540,7 @@ pub trait VerilogEqn: Instantiable {
 
 impl VerilogEqn for Cell {
     fn get_verilog_body(&self) -> String {
-        self.get_type().get_verilog_body()
+        self.get_type().get_verilog_body(self)
     }
 
     fn get_default_parameters(&self) -> Vec<(Identifier, Parameter)> {
@@ -577,8 +577,16 @@ pub fn generate_simlib() -> String {
     let mut output = String::new();
 
     for cell_type in cells {
+        let mut cur_cell = Cell::new(cell_type, None);
         // get the module text for this one cell
-        let module = Cell::new(cell_type, None).get_verilog_module();
+
+        // if it is an INV cell, we need to rename it as eqmap uses
+        if cell_type == CellType::INV {
+            cur_cell = cur_cell
+                .remap_input(0, "I".into())
+                .remap_output(0, "O".into());
+        }
+        let module = cur_cell.get_verilog_module();
         output.push_str(&module);
     }
     output
