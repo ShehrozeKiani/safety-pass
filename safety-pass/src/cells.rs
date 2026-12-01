@@ -205,12 +205,24 @@ impl CellType {
                     c, ce, r, d
                 )
             }
-            CellType::FDSE | CellType::FDPE | CellType::FDCE => todo!("other flops"),
+            CellType::FDSE => todo!(
+                "FDSE- like FDRE but S sets Q to 1 instead of clearing it.
+                needs the same CE/INIT ordering decision as FDRE"
+            ),
+            CellType::FDPE => todo!(
+                "FDPE- PRE sets Q to 1 asynchronously
+                not implemented since nothing in eqmap emits it yet"
+            ),
+            CellType::FDCE => todo!(
+                "FDCE- CLR clears Q to 0 asynchronously 
+                not implemented since nothing in eqmap emits it yet"
+            ),
 
             // multioutput cells
-            CellType::MAJ3 | CellType::HA | CellType::FA => {
-                todo!("multi-output cells")
-            }
+            CellType::MAJ3 => todo!("MAJ3: output is 1 when at least 2 of A1, A2, A3 are 1."),
+            CellType::HA | CellType::FA => todo!(
+                "Has two output ports, while our get_verilog_module as is would fail to declare the 2nd output"
+            ),
 
             CellType::MUX => {
                 // [0 = S, 1 = A, 2 = B]
@@ -218,9 +230,12 @@ impl CellType {
             }
 
             // mux2, not sure how to represent select
-            CellType::MUX2 | CellType::MUXF7 | CellType::MUXF8 | CellType::MUXF9 => {
-                todo!("mux cells are not implemented")
+            CellType::MUX2 => {
+                todo!("MUX2: outputs B when S is 1, otherwise A (the opposite of MUX)")
             }
+            CellType::MUXF7 | CellType::MUXF8 | CellType::MUXF9 => todo!(
+                "MUXF7/8/9: outputs I1 when S is 1, otherwise I0. eqmap doesn't use these cells"
+            ),
 
             // AOI/OAI cells, make sure grouping is right before completing
             CellType::AOI21
@@ -232,9 +247,10 @@ impl CellType {
             | CellType::OAI221
             | CellType::AOI221
             | CellType::OAI222
-            | CellType::AOI222 => {
-                todo!("AOI and OAI are not yet implemented 66")
-            }
+            | CellType::AOI222 => todo!(
+                "AOI/OAI: AND some inputs, OR the results, then invert (OAI is OR first, then AND).
+                logic_rule is unable currently to invert a whole group"
+            ),
         }
     }
 
