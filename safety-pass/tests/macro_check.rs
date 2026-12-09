@@ -84,19 +84,33 @@ fn check_lut2_module() {
     assert_verilog_eq!(module, src);
 }
 
+// new and improved mux check, check the entire body
 #[test]
-fn mux_body() {
-    println!("{}", Cell::new(CellType::MUX, None).get_verilog_module());
+fn check_mux_module() {
+    let cell = Cell::new(CellType::MUX, None);
+    let module = cell.get_verilog_module();
+    let src = "module MUX (
+                         input S,
+                         input A,
+                         input B,
+                         output Y
+                     );
+                       assign Y = ~S & B | A & B | S & A;
+                     endmodule";
+    assert_verilog_eq!(module, src);
 }
 
-// really basic sanity checks, main check will be seeing does it actually work for eqmap flow
+// check for new simlimb generation
 #[test]
 fn check_simlib() {
-    let simlib: String = safety_pass::generate_simlib();
+    // AND2 is passed twice, and it should only show up once
+    let cells = vec![
+        Cell::new(CellType::AND2, None),
+        Cell::new(CellType::MUX, None),
+        Cell::new(CellType::AND2, None),
+    ];
+    let simlib = safety_pass::generate_simlib(cells);
 
-    // write it out so we can compare against eqmap's simlib.v, do at start in case fails bellow
-    std::fs::write("simlib_gen.v", &simlib).unwrap();
-
+    assert_eq!(simlib.matches("module AND2").count(), 1);
     assert!(simlib.contains("module MUX"));
-    assert!(simlib.contains("module FDRE"));
 }

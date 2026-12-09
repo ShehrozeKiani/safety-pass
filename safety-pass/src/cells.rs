@@ -7,7 +7,12 @@
 use safety_net::{
     DrivenNet, Identifier, Instantiable, Logic, Net, NetRef, Netlist, Parameter, format_id,
 };
-use std::{collections::HashMap, fmt, rc::Rc, str::FromStr};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+    rc::Rc,
+    str::FromStr,
+};
 
 #[macro_export]
 /// Recursively creates a verilog expression from an input string
@@ -22,6 +27,12 @@ macro_rules! logic_rule {
     (@expr $cell_type:expr; !$input_number:literal) => {{
         let inner_string = logic_rule!(@expr $cell_type; $input_number);
         format!("~{}", inner_string)
+    }};
+
+    // new: negation on a whole group, i.e !(A || B) -> ~(A | B),
+    (@expr $cell_type:expr; !($($inner:tt)+)) => {{
+        let inner_string = logic_rule!(@expr $cell_type; $($inner)+);
+        format!("~({})", inner_string)
     }};
 
     // strip outer parens and recursively evaluate
@@ -130,130 +141,6 @@ pub enum CellType {
 }
 
 impl CellType {
-    /// Get verilog body
-    pub fn get_verilog_body(&self, cell: &Cell) -> String {
-        match self {
-            CellType::BUF => logic_rule!(cell; 0),
-            CellType::NOT | CellType::INV => logic_rule!(cell; (!0)),
-
-            CellType::AND | CellType::AND2 => logic_rule!(cell; (0 && 1)),
-            CellType::OR | CellType::OR2 => logic_rule!(cell; (0 || 1)),
-            CellType::XOR | CellType::XOR2 => logic_rule!(cell; ((0 && (!1)) || ((!0) && 1))),
-            CellType::NAND | CellType::NAND2 => logic_rule!(cell; ((!0) || (!1))),
-            CellType::NOR | CellType::NOR2 => logic_rule!(cell; ((!0) && (!1))),
-            CellType::XNOR | CellType::XNOR2 => logic_rule!(cell; ((0 && 1) || ((!0) && (!1)))),
-
-            // 3 input gates
-            CellType::AND3 => logic_rule!(cell; (0 && 1 && 2)),
-            CellType::OR3 => logic_rule!(cell; (0 || 1 || 2)),
-            CellType::NAND3 => logic_rule!(cell; ((!0) || (!1) || (!2))),
-            CellType::NOR3 => logic_rule!(cell; ((!0) && (!1) && (!2))),
-
-            // 4 input gates
-            CellType::AND4 => logic_rule!(cell; (0 && 1 && 2 && 3)),
-            CellType::OR4 => logic_rule!(cell; (0 || 1 || 2 || 3)),
-            CellType::NAND4 => logic_rule!(cell; ((!0) || (!1) || (!2) || (!3))),
-            CellType::NOR4 => logic_rule!(cell; ((!0) && (!1) && (!2) && (!3))),
-
-            // LUTs - represented as an INIT table indexed by the inputs
-            CellType::LUT1 => {
-                let p = cell.get_input_ports();
-                format!("    assign O = INIT[{}];\n", p[0])
-            }
-            CellType::LUT2 => {
-                let p = cell.get_input_ports();
-                format!("    assign O = INIT[{{{}, {}}}];\n", p[0], p[1])
-            }
-            CellType::LUT3 => {
-                let p = cell.get_input_ports();
-                format!("    assign O = INIT[{{{}, {}, {}}}];\n", p[0], p[1], p[2])
-            }
-            CellType::LUT4 => {
-                let p = cell.get_input_ports();
-                format!(
-                    "    assign O = INIT[{{{}, {}, {}, {}}}];\n",
-                    p[0], p[1], p[2], p[3]
-                )
-            }
-            CellType::LUT5 => {
-                let p = cell.get_input_ports();
-                format!(
-                    "    assign O = INIT[{{{}, {}, {}, {}, {}}}];\n",
-                    p[0], p[1], p[2], p[3], p[4]
-                )
-            }
-            CellType::LUT6 => {
-                let p = cell.get_input_ports();
-                format!(
-                    "    assign O = INIT[{{{}, {}, {}, {}, {}, {}}}];\n",
-                    p[0], p[1], p[2], p[3], p[4], p[5]
-                )
-            }
-
-            // constants don't have a logic expression
-            CellType::VCC => format!("    assign {} = 1'b1;\n", cell.get_output_ports()[0]),
-            CellType::GND => format!("    assign {} = 1'b0;\n", cell.get_output_ports()[0]),
-
-            CellType::FDRE => {
-                let p = cell.get_input_ports(); // order is D, C, CE, R
-                let d = &p[0];
-                let c = &p[1];
-                let ce = &p[2];
-                let r = &p[3];
-                format!(
-                    "    always @(posedge {}) if ({}) begin if ({}) Q <= INIT; else Q <= {}; end\n",
-                    c, ce, r, d
-                )
-            }
-            CellType::FDSE => todo!(
-                "FDSE- like FDRE but S sets Q to 1 instead of clearing it.
-                needs the same CE/INIT ordering decision as FDRE"
-            ),
-            CellType::FDPE => todo!(
-                "FDPE- PRE sets Q to 1 asynchronously
-                not implemented since nothing in eqmap emits it yet"
-            ),
-            CellType::FDCE => todo!(
-                "FDCE- CLR clears Q to 0 asynchronously 
-                not implemented since nothing in eqmap emits it yet"
-            ),
-
-            // multioutput cells
-            CellType::MAJ3 => todo!("MAJ3: output is 1 when at least 2 of A1, A2, A3 are 1."),
-            CellType::HA | CellType::FA => todo!(
-                "Has two output ports, while our get_verilog_module as is would fail to declare the 2nd output"
-            ),
-
-            CellType::MUX => {
-                // [0 = S, 1 = A, 2 = B]
-                logic_rule!(cell; (((!0) && 2) || (1 && 2) || (0 && 1) )) // 1 && 2 is redundant
-            }
-
-            // mux2, not sure how to represent select
-            CellType::MUX2 => {
-                todo!("MUX2: outputs B when S is 1, otherwise A (the opposite of MUX)")
-            }
-            CellType::MUXF7 | CellType::MUXF8 | CellType::MUXF9 => todo!(
-                "MUXF7/8/9: outputs I1 when S is 1, otherwise I0. eqmap doesn't use these cells"
-            ),
-
-            // AOI/OAI cells, make sure grouping is right before completing
-            CellType::AOI21
-            | CellType::OAI21
-            | CellType::AOI211
-            | CellType::AOI22
-            | CellType::OAI211
-            | CellType::OAI22
-            | CellType::OAI221
-            | CellType::AOI221
-            | CellType::OAI222
-            | CellType::AOI222 => todo!(
-                "AOI/OAI: AND some inputs, OR the results, then invert (OAI is OR first, then AND).
-                logic_rule is unable currently to invert a whole group"
-            ),
-        }
-    }
-
     /// Returns the default parameter values for a cell
     pub fn get_default_parameters(&self) -> Vec<(Identifier, Parameter)> {
         match self {
@@ -491,7 +378,6 @@ pub trait VerilogEqn: Instantiable {
 
         let input_ports = self.get_input_ports();
         let output_ports = self.get_output_ports();
-        let out_port_name = output_ports[0].to_string();
 
         output.push_str("module ");
         output.push_str(&self.get_name().to_string());
@@ -515,32 +401,165 @@ pub trait VerilogEqn: Instantiable {
 
         output.push_str(" (\n");
 
-        let mut i = 0;
-        while i < input_ports.len() {
+        for port in input_ports {
             output.push_str("    input ");
-            output.push_str(&input_ports[i].to_string());
+            output.push_str(&port.to_string());
             output.push_str(",\n");
-            i += 1;
         }
-        // Need to check know if it is sequenetial or not b/c we support registers
-        if self.is_seq() {
-            output.push_str("    output reg ");
-        } else {
-            output.push_str("    output ");
+        let num_outputs = output_ports.len();
+        for (i, port) in output_ports.iter().enumerate() {
+            if self.is_seq() {
+                output.push_str("    output reg ");
+            } else {
+                output.push_str("    output ");
+            }
+            output.push_str(&port.to_string());
+            // every port BUT the last one needs a comma after it
+            if i != num_outputs - 1 {
+                output.push(',');
+            }
+            output.push('\n');
         }
-        output.push_str(&out_port_name);
-        output.push_str("\n);\n");
-
+        output.push_str(");\n");
         output.push_str(&self.get_verilog_body());
         output.push_str("endmodule\n\n");
-
         output
     }
 }
 
 impl VerilogEqn for Cell {
     fn get_verilog_body(&self) -> String {
-        self.get_type().get_verilog_body(self)
+        match self.get_type() {
+            CellType::BUF => logic_rule!(self; 0),
+            CellType::NOT | CellType::INV => logic_rule!(self; (!0)),
+
+            CellType::AND | CellType::AND2 => logic_rule!(self; (0 && 1)),
+            CellType::OR | CellType::OR2 => logic_rule!(self; (0 || 1)),
+            CellType::XOR | CellType::XOR2 => logic_rule!(self; ((0 && (!1)) || ((!0) && 1))),
+            CellType::NAND | CellType::NAND2 => logic_rule!(self; ((!0) || (!1))),
+            CellType::NOR | CellType::NOR2 => logic_rule!(self; ((!0) && (!1))),
+            CellType::XNOR | CellType::XNOR2 => logic_rule!(self; ((0 && 1) || ((!0) && (!1)))),
+
+            // 3 input gates
+            CellType::AND3 => logic_rule!(self; (0 && 1 && 2)),
+            CellType::OR3 => logic_rule!(self; (0 || 1 || 2)),
+            CellType::NAND3 => logic_rule!(self; ((!0) || (!1) || (!2))),
+            CellType::NOR3 => logic_rule!(self; ((!0) && (!1) && (!2))),
+
+            // 4 input gates
+            CellType::AND4 => logic_rule!(self; (0 && 1 && 2 && 3)),
+            CellType::OR4 => logic_rule!(self; (0 || 1 || 2 || 3)),
+            CellType::NAND4 => logic_rule!(self; ((!0) || (!1) || (!2) || (!3))),
+            CellType::NOR4 => logic_rule!(self; ((!0) && (!1) && (!2) && (!3))),
+
+            // LUTs - represented as an INIT table indexed by the inputs
+            CellType::LUT1 => {
+                let p = self.get_input_ports();
+                format!("    assign O = INIT[{}];\n", p[0])
+            }
+            CellType::LUT2 => {
+                let p = self.get_input_ports();
+                format!("    assign O = INIT[{{{}, {}}}];\n", p[0], p[1])
+            }
+            CellType::LUT3 => {
+                let p = self.get_input_ports();
+                format!("    assign O = INIT[{{{}, {}, {}}}];\n", p[0], p[1], p[2])
+            }
+            CellType::LUT4 => {
+                let p = self.get_input_ports();
+                format!(
+                    "    assign O = INIT[{{{}, {}, {}, {}}}];\n",
+                    p[0], p[1], p[2], p[3]
+                )
+            }
+            CellType::LUT5 => {
+                let p = self.get_input_ports();
+                format!(
+                    "    assign O = INIT[{{{}, {}, {}, {}, {}}}];\n",
+                    p[0], p[1], p[2], p[3], p[4]
+                )
+            }
+            CellType::LUT6 => {
+                let p = self.get_input_ports();
+                format!(
+                    "    assign O = INIT[{{{}, {}, {}, {}, {}, {}}}];\n",
+                    p[0], p[1], p[2], p[3], p[4], p[5]
+                )
+            }
+
+            // constants don't have a logic expression
+            CellType::VCC => format!("    assign {} = 1'b1;\n", self.get_output_ports()[0]),
+            CellType::GND => format!("    assign {} = 1'b0;\n", self.get_output_ports()[0]),
+
+            CellType::FDRE => {
+                let p = self.get_input_ports(); // order is D, C, CE, R
+                let d = &p[0];
+                let c = &p[1];
+                let ce = &p[2];
+                let r = &p[3];
+                format!(
+                    "    always @(posedge {}) if ({}) begin if ({}) Q <= INIT; else Q <= {}; end\n",
+                    c, ce, r, d
+                )
+            }
+            CellType::FDSE => todo!(
+                "FDSE- like FDRE but S sets Q to 1 instead of clearing it.
+                needs the same CE/INIT ordering decision as FDRE"
+            ),
+            CellType::FDPE => todo!(
+                "FDPE- PRE sets Q to 1 asynchronously
+                not implemented since nothing in eqmap emits it yet"
+            ),
+            CellType::FDCE => todo!(
+                "FDCE- CLR clears Q to 0 asynchronously 
+                not implemented since nothing in eqmap emits it yet"
+            ),
+
+            // multioutput cells
+            CellType::MAJ3 => todo!("MAJ3: output is 1 when at least 2 of A1, A2, A3 are 1."),
+
+            // CO is carry out, and S is sum
+            // half adder, outputs are {CO, S}
+            //
+            CellType::HA => logic_rule!(self;
+                (0 && 1), // carry out (A & B high)
+                ((0 && (!1)) || ((!0) && 1)) // sum (One of A and B are high aka XOR)
+            ),
+            // full adder, outputs are {CO, S}
+            CellType::FA => logic_rule!(self;
+                ((0 && 1) || (0 && 2) || (1 && 2)), // CO, high if at least 2 are high
+                ((0 && (!1) && (!2)) || ((!0) && 1 && (!2)) || ((!0) && (!1) && 2) || (0 && 1 && 2)) // Sum, high if just 1 is high, or all 3 are high
+            ),
+
+            CellType::MUX => {
+                // [0 = S, 1 = A, 2 = B]
+                logic_rule!(self; (((!0) && 2) || (1 && 2) || (0 && 1) )) // 1 && 2 is redundant
+            }
+
+            // mux2, not sure how to represent select
+            CellType::MUX2 => {
+                todo!("MUX2: outputs B when S is 1, otherwise A (the opposite of MUX)")
+            }
+            CellType::MUXF7 | CellType::MUXF8 | CellType::MUXF9 => todo!(
+                "MUXF7/8/9: outputs I1 when S is 1, otherwise I0. eqmap doesn't use these cells"
+            ),
+
+            // AOI = and within a group -> or across the groups -> invert final result -> ports matche nangate stdcells.v
+            CellType::AOI21 => logic_rule!(self; (!(0 || (1 && 2)))),
+            CellType::AOI22 => logic_rule!(self; (!((0 && 1) || (2 && 3)))),
+            CellType::AOI211 => logic_rule!(self; (!(0 || 1 || (2 && 3)))),
+            CellType::AOI221 => logic_rule!(self; (!(0 || (1 && 2) || (3 && 4)))),
+            CellType::AOI222 => logic_rule!(self; (!((0 && 1) || (2 && 3) || (4 && 5)))),
+
+            // OAI is or within a group -> and across the groups -> invert the final result
+            CellType::OAI21 => logic_rule!(self; ((!0) || ((!1) && (!2)))),
+            CellType::OAI22 => logic_rule!(self; (((!0) && (!1)) || ((!2) && (!3)))),
+            CellType::OAI211 => logic_rule!(self; ((!0) || (!1) || ((!2) && (!3)))),
+            CellType::OAI221 => logic_rule!(self; ((!0) || ((!1) && (!2)) || ((!3) && (!4)))),
+            CellType::OAI222 => {
+                logic_rule!(self; (((!0) && (!1)) || ((!2) && (!3)) || ((!4) && (!5))))
+            }
+        }
     }
 
     fn get_default_parameters(&self) -> Vec<(Identifier, Parameter)> {
@@ -548,46 +567,19 @@ impl VerilogEqn for Cell {
     }
 }
 
-/// Builds the full simlib.v text from our cell definitions, specfically only the ones that simlib.v uses
-pub fn generate_simlib() -> String {
-    // only the cells simlib.v actually has, others just will be todo!
-    let cells = [
-        CellType::LUT1,
-        CellType::LUT2,
-        CellType::LUT3,
-        CellType::LUT4,
-        CellType::LUT5,
-        CellType::LUT6,
-        CellType::AND2,
-        CellType::NAND2,
-        CellType::NOR2,
-        CellType::OR2,
-        CellType::XOR2,
-        CellType::AND,
-        CellType::NAND,
-        CellType::NOR,
-        CellType::OR,
-        CellType::XOR,
-        CellType::NOT,
-        CellType::INV,
-        CellType::MUX,
-        CellType::FDRE,
-    ];
-
+/// Generates a simlib from the given cells, skipping duplicates.
+/// The caller decides which cells (and sizes) go in, and can remap ports firsts
+pub fn generate_simlib(cells: impl IntoIterator<Item = Cell>) -> String {
+    // instead of using a hardcoded lsit as we previously had, we know pass in a list of cells manually.
+    // can accommadte different requirements for simlibs, i.e different cell lists or port names
     let mut output = String::new();
+    let mut seen_set = HashSet::new();
 
-    for cell_type in cells {
-        let mut cur_cell = Cell::new(cell_type, None);
-        // get the module text for this one cell
-
-        // if it is an INV cell, we need to rename it as eqmap uses
-        if cell_type == CellType::INV {
-            cur_cell = cur_cell
-                .remap_input(0, "I".into())
-                .remap_output(0, "O".into());
+    for cell in cells {
+        if seen_set.insert(cell.get_name().clone()) {
+            // avoid duplications, i.e and2_x1
+            output.push_str(&cell.get_verilog_module());
         }
-        let module = cur_cell.get_verilog_module();
-        output.push_str(&module);
     }
     output
 }
